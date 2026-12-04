@@ -146,6 +146,18 @@ const Store = (() => {
     const inc = Number(exSettings(id).increment) || 2.5;
     setExSettings(id, { mode: to, increment: to === 'lado' ? Math.max(1.25, inc / 2) : inc * 2 });
   }
+  // Una vez por ejercicio: lo anotado era solo de discos → se le suma lo que pesa la máquina (total real).
+  function addMachine(id, machine) {
+    const s = get(), m = Number(machine) || 0, r2 = x => Math.round(x * 100) / 100;
+    if (m > 0) s.workouts.concat(s.activeWorkout || []).forEach(w => w.exercises.forEach(e => {
+      if (e.exId !== id) return;
+      [...e.sets, ...(e.warmup || [])].forEach(set => {
+        if (set.kg !== '' && set.kg != null && !isNaN(Number(set.kg))) set.kg = r2(Number(set.kg) + m);
+      });
+      delete e.prBest;
+    }));
+    setExSettings(id, { machineAdded: m });
+  }
   function toggleExcluded(id) {
     const s = get();
     s.profile = s.profile || { goal: 'recomposicion', days: 4, level: 'intermedio', brands: ['Hammer Strength', 'Genérico'] };
@@ -238,6 +250,6 @@ const Store = (() => {
     save();
   }
 
-  return { get, save, uid, allExercises, exercise, exSettings, WARMUP_MODES, setExSettings, loadTotal, realKg, convertLoad, toggleExcluded, MODES, exportJSON, importJSON, reset,
+  return { get, save, uid, allExercises, exercise, exSettings, WARMUP_MODES, setExSettings, loadTotal, realKg, convertLoad, addMachine, toggleExcluded, MODES, exportJSON, importJSON, reset,
     addPreset, updatePreset, outdatedPreset, importRoutinePack, exportRoutinePack, migrate, getUsers, currentUser, addUser, switchUser, updateUser, deleteUser };
 })();

@@ -714,3 +714,7 @@ svg.body .m2 { fill: var(--accent); }
 .ch-got { color: #f6d365; font-weight: 700; }
 .warn-txt { color: var(--warn); }
 .ch-offer { border-color: rgba(198, 244, 50, .45); }
+.add-machine { margin: 10px 0; padding: 12px; border: 1px dashed rgba(198, 244, 50, .45); border-radius: 12px; background: var(--card2); }
+.add-machine p { margin: 4px 0 8px; }
+.add-machine .ma-row { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.add-machine .ma-row input { width: 90px; margin: 0; }

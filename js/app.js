@@ -29,6 +29,11 @@
   ];
   // Novedades: al publicar una mejora, añade una entrada arriba con un número mayor. Se enseña una vez por perfil.
   const NEWS = [
+    { v: 19, date: '2026-12-04', items: [
+      '⚖️ <b>En prensa, péndulo, Glute Drive y demás máquinas de discos donde empujas con todo a la vez, anota el total de verdad</b>: discos + lo que pesa la máquina.',
+      '➕ Si hasta ahora solo anotabas los discos, abre la ficha del ejercicio: escribes lo que pesa la máquina y se suma a todo lo anotado, una sola vez.',
+      '💪 En las que haces a un lado (bíceps con mancuernas, máquinas iso-laterales) sigues anotando lo de cada lado.',
+    ] },
     { v: 18, date: '2026-10-24', items: [
       '⚖️ <b>Peso más sencillo</b>: «kg/lado» solo en las máquinas que puedes trabajar a un lado (iso-laterales), con el total de los dos lados debajo de cada serie. Ya no se pregunta el peso de la máquina.',
       '🏋️ En péndulo, prensa, Glute Drive y demás máquinas donde empujas con todo a la vez anotas el <b>total</b>. Lo que tenías anotado por lado se ha convertido solo.',
@@ -133,7 +138,7 @@
     ['⇅', 'Otro orden hoy', 'Toca ⇅ arriba del entreno, junto a «Descartar», para subir o bajar ejercicios del entreno. Solo para hoy: la rutina no cambia.'],
     ['✨', 'Generar una rutina', 'En Rutinas → «Generar rutina», según tu objetivo, días y máquinas. Puedes generar otra cuando quieras.'],
     ['📝', 'Molestias y notas', 'Toca 📝 en el ejercicio para marcar una molestia o apuntar un ajuste. Te lo recuerda la próxima vez.'],
-    ['⚖️', 'Cómo anotas el peso', 'En la ficha de cada ejercicio: por lado, total o por mancuerna, y la subida mínima. Si anotas por lado, debajo de cada serie ves el total.'],
+    ['⚖️', 'Cómo anotas el peso', 'En la ficha de cada ejercicio: por lado, total o por mancuerna, y la subida mínima. Si anotas por lado, debajo de cada serie ves el total. En prensa, péndulo y demás máquinas de discos «en total», el total incluye lo que pesa la máquina.'],
     ['📖', 'Cómo se hace', 'Toca «📖 Cómo se hace» en el entreno o abre la ficha del ejercicio: los pasos de la técnica y, en muchos, una ilustración animada.'],
     ['🏃', 'Fuera del gym', 'Correr, pádel, bici, yoga…: regístralo desde Inicio → «Fuera del gym». Sale en tu historial y en el resumen del mes, pero no cuenta para la racha de entrenos.'],
     ['📷', 'Foto de tu máquina', 'Desde su ficha: la reconoces de un vistazo durante el entreno.'],
@@ -1311,10 +1316,15 @@
       <div class="card"><h3>Carga</h3><div class="rx-fields two">
         <label>Cómo anoto el peso<select data-exs="mode" data-id="${id}">${Object.entries(Store.MODES).map(([k, v]) => `<option value="${k}" ${st.mode === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
         ${st.mode === 'goma' || st.mode === 'tiempo' ? '' : `<label>Subida mínima (${st.label})<input type="number" step="0.25" inputmode="decimal" data-exs="increment" data-id="${id}" value="${st.increment}"></label>`}
-        <p class="muted small">${st.mode === 'lado' ? 'Anotas los discos de un lado; debajo de cada serie ves el total de los dos lados. ' : ''}${st.mode === 'goma' ? `Anotas el color de la goma. Orden de suave a dura: ${Object.values(BANDS).map(b => b.dot + ' ' + b.label.toLowerCase()).join(' → ')} (puede variar según la marca).`
+        <p class="muted small">${st.mode === 'lado' ? 'Anotas los discos de un lado; debajo de cada serie ves el total de los dos lados. ' : ''}${plateTotal(id) ? 'Anotas el total: los discos más lo que pesa la máquina sin discos. ' : ''}${st.mode === 'goma' ? `Anotas el color de la goma. Orden de suave a dura: ${Object.values(BANDS).map(b => b.dot + ' ' + b.label.toLowerCase()).join(' → ')} (puede variar según la marca).`
           : st.mode === 'tiempo' ? 'Eliges los segundos de cada serie y la app hace la cuenta atrás.'
           : 'Ajusta la subida al salto real de la máquina (p. ej. 1,25 si tienes discos pequeños, o el salto entre placas).'}</p>
         ${Store.WARMUP_MODES.includes(st.mode) ? `<label class="check-row"><input type="checkbox" data-exs-wu data-id="${id}" ${st.warmup ? 'checked' : ''}> 🔥 Series de aproximación (50 % × 8 y 75 % × 4)</label>` : ''}</div>
+      ${plateTotal(id) && hist.length && st.machineAdded === undefined ? `<div class="add-machine"><b>¿Lo anotado hasta ahora era solo de discos?</b>
+        <p class="small">Escribe lo que pesa la máquina sin discos y se suma a todas tus series de este ejercicio, una sola vez.</p>
+        <div class="ma-row"><input id="am-kg" type="number" step="any" inputmode="decimal" placeholder="0"><span>kg</span>
+        <button class="btn small primary" data-act="add-machine" data-id="${id}">Sumar</button></div>
+        <button class="btn small ghost" data-act="add-machine-no" data-id="${id}">Ya era el total</button></div>` : ''}
       <div class="sug ${sg.type}">${sugIcon(sg.type)} ${esc(sg.msg)}</div>`;
     const alts = Generator.alternatives(id);
     if (alts.length) h += `<div class="card"><h3>Alternativas</h3><p class="muted small">Trabajan lo mismo, por si la máquina está ocupada.</p>
@@ -1476,6 +1486,8 @@
       <button class="btn primary block" data-act="order-open">Listo</button></div>`;
   }
 
+  // Máquina de discos en la que se anota el total (prensa, péndulo, Glute Drive…): discos + máquina.
+  const plateTotal = exId => Store.exercise(exId).load === 'plates' && Store.exSettings(exId).mode === 'total';
   const totTxt = (exId, kg) => { const t = Store.loadTotal(exId, kg); return t ? `= ${fmtNum(t.kg)} kg` : ''; };
   // Tras cambiar el modo de anotar: la sugerencia del entreno en curso se recalcula con lo convertido.
   function refreshSuggestions(id) {
@@ -1541,6 +1553,7 @@
       <div class="sug ${sg.type}">${sugIcon(sg.type)} ${esc(sg.msg)}</div>
       <div class="prev">Anterior: ${esc(prevTxt)}</div>${warm}
       <table class="sets ${st.mode === 'tiempo' ? 'hold' : st.mode === 'goma' ? 'band' : ''}">${setRows(e, ei, st.mode)}</table>
+      ${plateTotal(e.exId) ? '<p class="muted small">Kg = total: discos + máquina.</p>' : ''}
       <div class="row gap"><button class="btn small ghost" data-act="add-set" data-ei="${ei}">+ Serie</button>
       <button class="btn small ghost" data-act="del-set" data-ei="${ei}">− Serie</button></div></section>`;
   }
@@ -2295,6 +2308,12 @@
       if (!confirm('¿Borrar esta máquina?')) return;
       S().customExercises = S().customExercises.filter(e => e.id !== el.dataset.id); save(); go('#/ejercicios');
     },
+    'add-machine': el => {
+      const m = Number(document.getElementById('am-kg').value) || 0;
+      Store.addMachine(el.dataset.id, m); refreshSuggestions(el.dataset.id);
+      toast(m ? `⚖️ Sumados ${fmtNum(m)} kg a lo anotado` : '⚖️ Lo anotado se queda igual'); render(true);
+    },
+    'add-machine-no': el => { Store.addMachine(el.dataset.id, 0); render(true); },
     'del-photo': el => { delete S().photos[el.dataset.id]; save(); render(true); },
     'toggle-set': el => {
       const e = S().activeWorkout.exercises[el.dataset.ei], s = e.sets[el.dataset.si];
