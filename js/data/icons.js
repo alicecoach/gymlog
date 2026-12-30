@@ -113,6 +113,7 @@ const Icons = (() => {
     '🦵': 'footprints', '🤸': 'rocket', '🧘': 'wind',
     '🏃': 'footprints', '🥾': 'mountain', '🚴': 'bike', '🏊': 'waves', '🎾': 'volleyball', '🏸': 'volleyball', '⚽': 'goal',
     '👯': 'users', '💃': 'music', '🍃': 'signal-low', '💨': 'signal-medium', '🌋': 'signal-high',
+    '☀️': 'sun', '🌙': 'moon',
     '😴': 'battery-low', '😐': 'battery-medium', '🙂': 'battery-full', '🤩': 'zap',
   };
   const TINT = { flame: 'hot', sparkles: 'hot', 'triangle-alert': 'warn', lightbulb: 'warn', trophy: 'warn', medal: 'warn',
@@ -139,5 +140,5 @@ const Icons = (() => {
     });
   }
 
-  return { svg, tile, P, GROUP, DAY, dayIconFor, upgrade, body, bodySvg };
+  return { svg, tile, P, GROUP, DAY, dayIconFor, upgrade, body, bodySvg, ui: uiSvg };
 })();

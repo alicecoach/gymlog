@@ -7,7 +7,8 @@
   const fmtDur = ms => { const m = Math.max(0, Math.round(ms / 60000)); return m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m} min`; };
   const fmtRest = s => s >= 60 ? `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` : `${s}s`;
   const fmtNum = n => Number(n).toLocaleString('es-ES', { maximumFractionDigits: 1 });
-  const go = hash => { location.hash = hash; };
+  // Si ya estamos en esa pantalla no hay hashchange: se repinta igual (p. ej., empezar un entreno desde la pestaña Entreno).
+  const go = hash => { if (location.hash === hash) render(); else location.hash = hash; };
   const ui = { q: '', brand: 'all', muscle: 'all', load: 'all', samePattern: true };
   let justDone = null; // serie recién marcada, para animarla
   let swapOpen = null; // ejercicio del entreno con el panel de alternativas abierto
@@ -15,6 +16,8 @@
   let memoOpen = null; // ejercicio del entreno con el panel de molestias/anotación abierto
   let demoOpen = null; // ejercicio del entreno con la ilustración de técnica abierta
   let orderOpen = false; // entreno en modo «cambiar el orden»
+  let focusEx = null;   // ejercicio desplegado en el entreno: null = el primero sin terminar, -1 = ninguno
+  let scrollToEx = null; // tras terminar un ejercicio, se desplaza hasta el siguiente
   let celebrate = null; // id del entreno recién terminado, para lanzar el confeti una sola vez
 
   const TIPS = [
@@ -29,6 +32,15 @@
   ];
   // Novedades: al publicar una mejora, añade una entrada arriba con un número mayor. Se enseña una vez por perfil.
   const NEWS = [
+    { v: 20, date: '2026-12-30', items: [
+      '✨ <b>GymLog estrena diseño</b>: tema claro, más limpio y con botones más grandes. Si prefieres el oscuro, en ⚙️ Ajustes → Apariencia.',
+      '🏋️ <b>Entreno más cómodo</b>: solo se despliega el ejercicio que toca; al terminar su última serie se pliega y se abre el siguiente. Arriba ves cuántas series llevas.',
+      '✅ Debajo del número de cada serie sale <b>lo que hiciste la última vez</b>: tócalo y se copia.',
+      '📖 <b>Cómo se hace</b> con animación también en las máquinas que no tenían dibujo (sentadilla péndulo, Glute Drive, press de hombro, aperturas, elevaciones laterales…).',
+      '🧭 Menú más simple: <b>Inicio, Entreno, Progreso y Rutinas</b>. Los ejercicios están dentro de Rutinas, y logros, medidas y resumen del mes, en Progreso.',
+      '🔤 Cada máquina con <b>su nombre en inglés y en castellano</b> (en pequeño debajo), y el buscador entiende los dos: «shoulder press» o «press de hombro».',
+      '💾 La copia de seguridad ahora te dice dónde se ha guardado.',
+    ] },
     { v: 19, date: '2026-12-04', items: [
       '⚖️ <b>En prensa, péndulo, Glute Drive y demás máquinas de discos donde empujas con todo a la vez, anota el total de verdad</b>: discos + lo que pesa la máquina.',
       '➕ Si hasta ahora solo anotabas los discos, abre la ficha del ejercicio: escribes lo que pesa la máquina y se suma a todo lo anotado, una sola vez.',
@@ -134,23 +146,26 @@
     ['✅', 'Marca cada serie', 'Al tocar ✓ arranca el descanso y la app aprende: la próxima vez te propone peso y reps.'],
     ['📈', 'Sigue la sugerencia', 'Doble progresión: cuando llegas al tope de reps en todas las series, toca subir peso. Si te estancas, te avisa.'],
     ['🎯', 'Anota el RIR', 'Las reps que te quedaban en la recámara. Con él las sugerencias se ajustan mejor a ti.'],
-    ['⇄', '¿Máquina ocupada?', 'Toca ⇄ en el ejercicio: alternativas que trabajan lo mismo, solo para hoy.'],
-    ['⇅', 'Otro orden hoy', 'Toca ⇅ arriba del entreno, junto a «Descartar», para subir o bajar ejercicios del entreno. Solo para hoy: la rutina no cambia.'],
+    ['⇄', '¿Máquina ocupada?', 'Toca «Cambiar» en el ejercicio: alternativas que trabajan lo mismo, solo para hoy.'],
+    ['✅', 'Repite lo de la última vez', 'En cada serie, debajo del número, ves lo que hiciste la última vez («20×10»). Tócalo y se copia en esa serie.'],
+    ['⇅', 'Otro orden hoy', 'Toca ⇅ arriba del entreno, junto a la papelera, para subir o bajar ejercicios. Solo para hoy: la rutina no cambia.'],
     ['✨', 'Generar una rutina', 'En Rutinas → «Generar rutina», según tu objetivo, días y máquinas. Puedes generar otra cuando quieras.'],
-    ['📝', 'Molestias y notas', 'Toca 📝 en el ejercicio para marcar una molestia o apuntar un ajuste. Te lo recuerda la próxima vez.'],
+    ['📝', 'Molestias y notas', 'Toca «Nota» en el ejercicio para marcar una molestia o apuntar un ajuste. Te lo recuerda la próxima vez.'],
     ['⚖️', 'Cómo anotas el peso', 'En la ficha de cada ejercicio: por lado, total o por mancuerna, y la subida mínima. Si anotas por lado, debajo de cada serie ves el total. En prensa, péndulo y demás máquinas de discos «en total», el total incluye lo que pesa la máquina.'],
-    ['📖', 'Cómo se hace', 'Toca «📖 Cómo se hace» en el entreno o abre la ficha del ejercicio: los pasos de la técnica y, en muchos, una ilustración animada.'],
+    ['📖', 'Cómo se hace', 'Toca «Técnica» en el entreno o abre la ficha del ejercicio: los pasos y una ilustración o animación del movimiento.'],
     ['🏃', 'Fuera del gym', 'Correr, pádel, bici, yoga…: regístralo desde Inicio → «Fuera del gym». Sale en tu historial y en el resumen del mes, pero no cuenta para la racha de entrenos.'],
     ['📷', 'Foto de tu máquina', 'Desde su ficha: la reconoces de un vistazo durante el entreno.'],
     ['⚡', 'Entrenos rápidos', 'Para días raros: full body, full body sin material (calistenia), HIIT, potencia, movilidad y Animal Flow, Core exprés o una descarga.'],
-    ['🎯', 'Retos', 'En Logros → Retos: elige una meta (uno a la vez). Al final de algunos entrenos te propone unos minutos para ir consiguiéndola; si marcas molestia de codo, no avanza a las fases duras.'],
+    ['🎯', 'Retos', 'En Progreso → Logros y retos: elige una meta (uno a la vez). Al final de algunos entrenos te propone unos minutos para ir consiguiéndola; si marcas molestia de codo, no avanza a las fases duras.'],
     ['🎛️', 'Diséñalo tú', 'En Entreno rápido: elige tiempo, zona y material y te monta un entreno. Para un día extra: no cambia tu rutina ni el día que te toca.'],
-    ['📅', '¿Se te olvidó anotar?', 'Historial → «📅 Entreno pasado». Desde cada resumen puedes corregir pesos y fechas.'],
-    ['📊', 'Informe del bloque', 'En Historial: cómo va cada ejercicio desde tu última descarga y cuáles conviene cambiar. Tras una descarga empieza un bloque nuevo.'],
-    ['💪', 'Mira tu volumen','En Historial: series por músculo de la semana y el progreso de cada grupo muscular.'],
+    ['📅', '¿Se te olvidó anotar?', 'Progreso → «📅 Entreno pasado». Desde cada resumen puedes corregir pesos y fechas.'],
+    ['📊', 'Informe del bloque', 'En Progreso: cómo va cada ejercicio desde tu última descarga y cuáles conviene cambiar. Tras una descarga empieza un bloque nuevo.'],
+    ['💪', 'Mira tu volumen', 'En Progreso: series por músculo de la semana y el progreso de cada grupo muscular.'],
     ['🧘', 'Calentar y estirar', 'Al empezar el entreno tienes un calentamiento de ~6 min y, al final, estiramientos suaves. Toca «Guiado» y la app te cronometra cada paso; o «Hoy no».'],
     ['🔥', 'Racha y comodines', 'Cumple tus días por semana. Tienes 2 comodines al mes para las semanas complicadas.'],
-    ['💾', 'Copia de seguridad', 'Tus datos viven solo en este móvil. Exporta una vez al mes y guárdala en Drive.'],
+    ['💾', 'Copia de seguridad', 'Tus datos viven solo en este móvil. Una vez al mes: Ajustes → Copia de seguridad → «Guardar en Drive».'],
+    ['🔤', '¿En inglés o en castellano?', 'Debajo del nombre de cada máquina sale el otro nombre, y en Ejercicios puedes buscar de las dos formas.'],
+    ['☀️', 'Claro u oscuro', 'En Ajustes → Apariencia: tema claro, oscuro o el mismo que tenga el móvil.'],
     ['⛔', 'Ejercicios a evitar', 'Si uno no te va bien (lesión, molestia), en su ficha toca «Evitar»: no te saldrá en rutinas generadas, alternativas ni entrenos rápidos.'],
     ['👥', 'Varias personas', 'Toca tu avatar arriba para añadir a otra persona: cada una con sus rutinas e historial.'],
   ];
@@ -198,10 +213,12 @@
   function demoHTML(exId) {
     const ek = DEMOS[exId];
     return ek ? `<div class="demo" role="img" aria-label="Cómo se hace: posición inicial y final"><img src="img/ek/${ek}-a.png" alt="" loading="lazy"><img class="b" src="img/ek/${ek}-b.png" alt="" loading="lazy"></div>
-      <small class="demo-credit">Ilustración: <a href="https://github.com/everkinetic/data" target="_blank" rel="noopener">Everkinetic</a> · CC BY-SA 4.0</small>` : '';
+      <small class="demo-credit">Ilustración: <a href="https://github.com/everkinetic/data" target="_blank" rel="noopener">Everkinetic</a> · CC BY-SA 4.0</small>` : Moves.html(Store.exercise(exId));
   }
   // Cómo se hace: la ilustración (si la hay) y los pasos de técnica.
-  const hasHowto = exId => !!DEMOS[exId] || Tech.has(Store.exercise(exId));
+  // El nombre en el otro idioma (inglés ↔ castellano), en pequeño: en el gimnasio unas máquinas lo llevan de una forma y otras de otra.
+  const altName = (ex, big) => { const a = Names.alt(ex); return a ? `<span class="alt-name${big ? " big" : ""}" lang="${ex.brand === "Genérico" ? "en" : "es"}">${esc(a)}</span>` : ""; };
+  const hasHowto = exId => !!DEMOS[exId] || !!Moves.forExercise(Store.exercise(exId)) || Tech.has(Store.exercise(exId));
   function howtoHTML(exId) {
     const steps = Tech.steps(Store.exercise(exId));
     return demoHTML(exId) + (steps ? `<ol class="tech">${steps.map(s => `<li>${esc(s)}</li>`).join('')}</ol>` : '');
@@ -354,53 +371,38 @@
 
   // ---------- vistas ----------
   function viewHome() {
-    const s = S(), r = activeRoutine(), u = Store.currentUser();
-    let h = `<p class="hello">Hola, <b>${esc(u.name)}</b> <span class="emo">${u.avatar}</span></p>` + cycleChip() + streakCard() + chHomeCard();
+    const s = S(), r = activeRoutine(), u = Store.currentUser(), aw = s.activeWorkout;
+    const today = new Date().toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long' });
+    let h = `<div class="hello"><div>Hola, <b>${esc(u.name)} <span class="emo">${u.avatar}</span></b></div><span class="date">${today}</span></div>` + cycleChip();
+    // Tarjeta principal: el entreno en curso, o lo que toca hoy con un botón grande para empezar.
+    if (aw) {
+      const tot = aw.exercises.reduce((a, e) => a + e.sets.length, 0), dn = aw.exercises.reduce((a, e) => a + e.sets.filter(x => x.done).length, 0);
+      h += `<div class="today live"><div class="kicker">Entreno en curso</div><h2>${esc(aw.dayName)}</h2>
+        <div class="meta"><span>${dn} de ${tot} series</span><span>${aw.past ? `📅 ${fmtDate(aw.start)}` : `⏱ ${fmtDur(Date.now() - aw.start)}`}</span></div>
+        <div class="fig">${workoutIcon(aw)}</div><a class="btn primary" href="#/entreno">Continuar entreno</a></div>`;
+    } else if (r && r.days.length) {
+      const next = nextDayIndex(r), d = r.days[next], last = lastDone(r, next);
+      const sets = d.exercises.reduce((a, x) => a + (Number(x.sets) || 0), 0);
+      h += `<div class="today"><div class="kicker">${trainedToday() ? 'El próximo' : 'Hoy toca'}</div><h2>${esc(d.name)}</h2>
+        <div class="meta"><span>${d.exercises.length} ejercicios · ${sets} series</span><span>${last ? `Última vez ${agoTxt(last)}` : 'Aún sin hacer'}</span></div>
+        <div class="fig">${dayBody(d)}</div><button class="btn primary" data-act="start" data-day="${next}">▶ Empezar entreno</button></div>`;
+    } else if (!r) {
+      h += `<div class="card hero"><h2>Empecemos 💪</h2>
+        <p class="muted">Genera una rutina según tu objetivo y las máquinas de tu gimnasio, o carga una que ya tengas.</p>
+        <a class="btn primary" href="#/generar">Crear mi rutina</a></div>`;
+    }
+    h += streakCard() + chHomeCard();
     if (backupDue()) {
       h += `<div class="card backup"><b>💾 Toca la copia de seguridad del mes</b>
-        <small>Tu historial solo vive en este móvil. Guárdala en Drive o envíatela: con una vez al mes basta.</small>
-        <div class="row gap"><button class="btn small primary" data-act="export">Guardar copia</button><button class="btn small ghost" data-act="backup-later">Este mes no</button></div></div>`;
+        <small>Tu historial solo vive en este móvil. Guárdala en Drive: con una vez al mes basta.</small>
+        <div class="row gap"><a class="btn small primary" href="#/ajustes/copia">Hacer la copia</a><button class="btn small ghost" data-act="backup-later">Este mes no</button></div></div>`;
     }
     // Los primeros días de cada mes, el resumen del mes anterior.
     const lastM = shiftMonth(monthKey(Date.now()), -1);
     if (new Date().getDate() <= 7 && monthStats(lastM).ws.length) {
-      h += `<a class="card row between nudge month-nudge" href="#/mes/${lastM}"><div class="grow"><b>📅 Tu resumen de ${monthName(lastM)} está listo</b>
+      h += `<a class="card nudge month-nudge" href="#/mes/${lastM}"><div class="grow"><b>📅 Tu resumen de ${monthName(lastM)} está listo</b>
         <small>Kilos, récords y tus días entrenados</small></div><span class="chev">›</span></a>`;
     }
-    if (s.activeWorkout) {
-      h += `<a class="card live" href="#/entreno"><span class="pulse"></span><div class="grow"><b>Entreno en curso</b>
-        <small>${esc(s.activeWorkout.dayName)} · ${s.activeWorkout.past ? `📅 del ${fmtDate(s.activeWorkout.start)}` : `hace ${fmtDur(Date.now() - s.activeWorkout.start)}`}</small></div><span class="chev">›</span></a>`;
-    }
-    if (!r) {
-      h += `<div class="card hero"><h2>Empecemos 💪</h2>
-        <p>Genera una rutina según tu objetivo y las máquinas de tu gimnasio, o carga una predefinida en Rutinas.</p>
-        <a class="btn primary" href="#/generar">Crear mi rutina</a></div>`;
-    } else {
-      const next = nextDayIndex(r), nextTxt = trainedToday() ? 'el próximo' : 'te toca hoy';
-      h += `<div class="section-head"><h2>${esc(r.name)}</h2><a class="link" href="#/rutina/${r.id}">Editar</a></div>`;
-      r.days.forEach((d, i) => {
-        const last = lastDone(r, i);
-        h += `<div class="card day ${i === next ? 'next' : ''}"><div class="day-ic">${dayBody(d)}</div>
-          <div class="grow"><b>${esc(d.name)}</b><small>${d.exercises.length} ejercicios · ${last ? agoTxt(last) : 'sin hacer aún'}${i === next ? ` · <span class="hl">${nextTxt}</span>` : ''}</small></div>
-          <button class="play ${i === next ? 'on' : ''}" data-act="start" data-day="${i}" aria-label="Empezar ${esc(d.name)}">▶</button></div>`;
-      });
-    }
-    h += `<div class="section-head"><h2>Entreno rápido</h2><small>para días especiales</small></div><div class="quick">` +
-      Object.entries(Quick.TYPES).map(([k, t]) => `<button class="qcard g-${t.grad}" data-act="quick" data-type="${k}">
-        <span class="qi">${t.icon}</span><b>${t.label}</b><small>${t.desc}</small></button>`).join('') + '</div>';
-    h += activityHome();
-
-    const weekAgo = Date.now() - 7 * 864e5;
-    const wk = s.workouts.filter(w => w.start > weekAgo);
-    const kgWeek = wk.reduce((a, w) => a + Nutrition.lifted(w), 0);
-    h += `<div class="stats"><div><b>${wk.length}</b><small>entrenos · 7 días</small></div>
-      <div><b>${wk.reduce((a, w) => a + doneSets(w), 0)}</b><small>series · 7 días</small></div>
-      <div><b>${kgWeek >= 1000 ? fmtNum(kgWeek / 1000) + ' t' : Math.round(kgWeek) + ' kg'}</b><small>levantado · 7 días</small></div></div>`;
-    if (!Nutrition.energy()) {
-      h += `<a class="card row between nudge" href="#/ajustes"><div class="grow"><b>📏 Completa tus datos</b>
-        <small>Sexo, edad, peso y altura para calcular tus calorías y proteína.</small></div><span class="chev">›</span></a>`;
-    }
-
     const blk = blockNudge(r, true);
     h += blk;
     if (r && !blk) {
@@ -415,6 +417,30 @@
           <p>${stalled.size} ejercicios estancados. Una semana suave suele desbloquear el progreso.</p>
           <button class="btn small" data-act="quick" data-type="descarga">Empezar descarga</button></div>`;
       }
+    }
+    // El resto de días de la rutina, en una lista compacta.
+    if (r && r.days.length) {
+      const next = aw ? -1 : nextDayIndex(r);
+      const rows = r.days.map((d, i) => i === next ? '' : `<div class="day-row"><div class="day-ic sm">${dayBody(d)}</div>
+        <div class="grow"><b>${esc(d.name)}</b><small>${d.exercises.length} ejercicios · ${lastDone(r, i) ? agoTxt(lastDone(r, i)) : 'sin hacer aún'}</small></div>
+        <button class="play" data-act="start" data-day="${i}" aria-label="Empezar ${esc(d.name)}">▶</button></div>`).join('');
+      if (rows) h += `<div class="section-head"><h2>${aw ? esc(r.name) : 'Otros días'}</h2><a class="link" href="#/rutina/${r.id}">Editar rutina</a></div><div class="days">${rows}</div>`;
+    }
+    h += `<div class="section-head"><h2>Entreno rápido</h2><small>para días especiales</small></div><div class="quick">` +
+      Object.entries(Quick.TYPES).map(([k, t]) => `<button class="qcard g-${t.grad}" data-act="quick" data-type="${k}">
+        <span class="qi">${t.icon}</span><b>${t.label}</b><small>${t.desc}</small></button>`).join('') + '</div>';
+    h += activityHome();
+
+    const weekAgo = Date.now() - 7 * 864e5;
+    const wk = s.workouts.filter(w => w.start > weekAgo);
+    const kgWeek = wk.reduce((a, w) => a + Nutrition.lifted(w), 0);
+    h += `<div class="section-head"><h2>Últimos 7 días</h2><a class="link" href="#/historial">Ver progreso</a></div>
+      <div class="stats"><div><b>${wk.length}</b><small>entrenos</small></div>
+      <div><b>${wk.reduce((a, w) => a + doneSets(w), 0)}</b><small>series</small></div>
+      <div><b>${kgWeek >= 1000 ? fmtNum(kgWeek / 1000) + ' t' : Math.round(kgWeek) + ' kg'}</b><small>levantado</small></div></div>`;
+    if (!Nutrition.energy()) {
+      h += `<a class="card nudge" href="#/ajustes"><div class="grow"><b>📏 Completa tus datos</b>
+        <small>Sexo, edad, peso y altura para calcular tus calorías y proteína.</small></div><span class="chev">›</span></a>`;
     }
     return h + `<div class="card tip">💡 ${TIPS[Math.floor(Date.now() / 864e5) % TIPS.length]}</div>`;
   }
@@ -742,18 +768,28 @@
     const since = Math.max(s.settings.lastBackup || 0, s.settings.backupNag || 0, Math.min(...s.workouts.map(w => w.start)));
     return Date.now() - since > MONTH;
   }
-  function exportBackup() {
-    S().settings.lastBackup = Date.now(); save();
+  // how = 'share' (menú de compartir de Android: Drive, correo…) o 'download' (carpeta Descargas).
+  // Solo se apunta como hecha si de verdad se ha guardado (cancelar el menú no cuenta).
+  function exportBackup(how) {
     const name = `gymlog-${Store.currentUser().name.toLowerCase().normalize('NFD').replace(/[^a-z0-9]+/g, '')}-${ymd(Date.now())}.json`;
     const file = new File([Store.exportJSON()], name, { type: 'application/json' });
-    // En el móvil, compartir permite guardarla directamente en Drive o enviártela.
-    if (navigator.canShare && navigator.canShare({ files: [file] })) {
-      navigator.share({ files: [file], title: 'Copia de GymLog' }).then(() => toast('💾 Copia guardada'), () => {});
+    const done = mode => { Object.assign(S().settings, { lastBackup: Date.now(), lastBackupName: name, lastBackupHow: mode }); save(); render(true); };
+    if (how !== 'download' && navigator.canShare && navigator.canShare({ files: [file] })) {
+      navigator.share({ files: [file], title: 'Copia de GymLog' }).then(() => { done('share'); toast('💾 Copia enviada'); },
+        () => toast('No se ha guardado: el menú se cerró sin elegir dónde'));
     } else {
       const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = name; a.click();
-      toast('💾 Copia descargada');
+      done('download'); toast('💾 Guardada en Descargas');
     }
   }
+  // Tema claro, oscuro o el del móvil (se guarda en el aparato, no en el perfil).
+  function applyTheme() {
+    const pref = localStorage.getItem('gymlog.theme') || 'light';
+    const dark = pref === 'dark' || (pref === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
+    document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+    document.querySelector('meta[name=theme-color]').content = dark ? '#0e100c' : '#f3f4ef';
+  }
+  matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', applyTheme);
 
   // ---------- medidas corporales ----------
   const METRICS = { waist: { label: 'Cintura', unit: 'cm', icon: '📏' }, weight: { label: 'Peso', unit: 'kg', icon: '⚖️' },
@@ -966,30 +1002,37 @@
       <p class="muted small">Podrás cambiar cualquier ejercicio, serie o rango después.</p></div>`;
   }
 
+  // Rutinas y catálogo de ejercicios comparten pestaña: se cambia con el control de arriba.
+  const libSeg = cur => `<div class="seg"><a class="seg-btn ${cur === 'r' ? 'on' : ''}" href="#/rutinas">Mis rutinas</a>
+    <a class="seg-btn ${cur === 'e' ? 'on' : ''}" href="#/ejercicios">Ejercicios</a></div>`;
   function viewRoutines() {
     const s = S();
-    let h = `<div class="row gap"><a class="btn primary" href="#/generar">Generar rutina</a><button class="btn ghost" data-act="new-routine">Rutina vacía</button>
-      <label class="btn ghost file-btn">📥 Importar<input type="file" accept="application/json,.json" id="import-routine" hidden></label></div>`;
+    let h = libSeg('r');
     s.routines.forEach(r => {
       if (Store.outdatedPreset(r)) h += `<div class="card accent-b row between"><div class="grow"><b>📥 Hay una versión nueva de ${esc(r.name)}</b>
         <small>Sustituye los ejercicios y notas; tu historial se mantiene.</small></div>
         <button class="btn small primary" data-act="update-preset" data-id="${r.id}">Actualizar</button></div>`;
     });
-    PRESETS.filter(p => !s.routines.some(r => r.presetKey === p.key)).forEach(p => {
-      h += `<div class="card row between"><div><b>${esc(p.name)}</b><small>Rutina predefinida</small></div>
-        <button class="btn small" data-act="add-preset" data-key="${p.key}">Cargar</button></div>`;
-    });
-    if (!s.routines.length) return h + '<p class="muted">Aún no tienes rutinas.</p>';
-    s.routines.forEach(r => {
+    if (!s.routines.length) h += '<div class="card hero"><h2>Aún no tienes rutinas</h2><p class="muted">Genera una o impórtala desde un archivo.</p></div>';
+    // La activa primero.
+    s.routines.slice().sort((a, b) => (b.id === s.activeRoutineId) - (a.id === s.activeRoutineId)).forEach(r => {
       const active = r.id === s.activeRoutineId;
-      h += `<div class="card ${active ? 'active-r' : ''}"><div class="row between"><b>${esc(r.name)}</b>${active ? '<span class="tag">Activa</span>' : ''}</div>
+      h += `<div class="card ${active ? 'active-r' : ''}"><div class="row between"><h3 style="margin:0">${esc(r.name)}</h3>${active ? '<span class="tag">Activa</span>' : ''}</div>
+        <small>${r.days.length} ${r.days.length === 1 ? 'día' : 'días'} · ${r.days.reduce((a, d) => a + d.exercises.length, 0)} ejercicios</small>
         <div class="day-strip">${r.days.map(d => `<span title="${esc(d.name)}">${dayBody(d)}</span>`).join('')}</div>
-        <div class="row gap"><a class="btn small" href="#/rutina/${r.id}">Editar</a>
-        ${active ? '' : `<button class="btn small" data-act="activate" data-id="${r.id}">Activar</button>`}
+        <div class="row gap"><a class="btn small ${active ? 'primary' : ''}" href="#/rutina/${r.id}">✏️ Editar</a>
+        ${active ? '' : `<button class="btn small primary" data-act="activate" data-id="${r.id}">Activar</button>`}
         <button class="btn small ghost" data-act="dup-routine" data-id="${r.id}">Duplicar</button>
         <button class="btn small ghost" data-act="share-routine" data-id="${r.id}">Compartir</button>
         <button class="btn small ghost danger" data-act="del-routine" data-id="${r.id}">Borrar</button></div></div>`;
     });
+    h += `<div class="section-head"><h2>Nueva rutina</h2></div><div class="days">
+      <a class="day-row" href="#/generar"><div class="day-ic sm">✨</div><div class="grow"><b>Generar una rutina</b><small>Según tu objetivo, días y material</small></div><span class="chev">›</span></a>
+      <label class="day-row file-btn" style="margin:0"><div class="day-ic sm">📥</div><div class="grow"><b>Importar desde un archivo</b><small>Un .json que te hayan pasado</small></div><span class="chev">›</span>
+        <input type="file" accept="application/json,.json" id="import-routine" hidden></label>
+      <button class="day-row" data-act="new-routine"><div class="day-ic sm">📝</div><div class="grow"><b>Empezar en blanco</b><small>La montas tú, ejercicio a ejercicio</small></div><span class="chev">›</span></button>
+      ${PRESETS.filter(p => !s.routines.some(r => r.presetKey === p.key)).map(p => `<button class="day-row" data-act="add-preset" data-key="${p.key}"><div class="day-ic sm">${dayBody(p.days[0])}</div>
+        <div class="grow"><b>Cargar ${esc(p.name)}</b><small>Rutina predefinida</small></div><span class="chev">›</span></button>`).join('')}</div>`;
     return h;
   }
 
@@ -1008,7 +1051,7 @@
       d.exercises.forEach((x, xi) => {
         const ex = Store.exercise(x.exId);
         const a = `data-rid="${r.id}" data-di="${di}" data-xi="${xi}"`;
-        h += `<div class="rx"><div class="rx-head">${thumb(x.exId, 'sm')}<div class="grow"><b>${esc(ex.name)}</b><small>${esc(ex.brand)}${ex.line ? ' · ' + esc(ex.line) : ''}</small></div>
+        h += `<div class="rx"><div class="rx-head">${thumb(x.exId, 'sm')}<div class="grow"><b>${esc(ex.name)}</b>${altName(ex)}<small>${esc(ex.brand)}${ex.line ? ' · ' + esc(ex.line) : ''}</small></div>
           <div class="rx-btns"><button class="icon" data-act="mv" ${a} data-dir="-1">↑</button><button class="icon" data-act="mv" ${a} data-dir="1">↓</button>
           <a class="icon" href="#/elegir/${r.id}/${di}/${xi}" title="Cambiar">⇄</a><button class="icon" data-act="del-rx" ${a}>✕</button></div></div>
           ${rxFields(x, a)}
@@ -1281,21 +1324,21 @@
       (ui.muscle === 'all' || e.primary.includes(ui.muscle) || e.secondary.includes(ui.muscle)) &&
       (ui.load === 'all' || e.load === ui.load) &&
       (!pickerCtx || !pickerCtx.pattern || !ui.samePattern || e.pattern === pickerCtx.pattern) &&
-      (!q || `${e.name} ${e.brand} ${e.line} ${PATTERNS[e.pattern]} ${e.primary.join(' ')}`.toLowerCase().includes(q)));
+      (!q || `${e.name} ${Names.alt(e) || ''} ${e.brand} ${e.line} ${PATTERNS[e.pattern]} ${e.primary.join(' ')}`.toLowerCase().includes(q)));
   }
 
   function listHTML(act) {
     const items = filtered();
     if (!items.length) return '<p class="muted">Nada encontrado. Puedes añadir tu propia máquina.</p>';
     return items.map(e => `<button class="list-item" data-act="${act}" data-id="${e.id}">${thumb(e.id, 'sm')}
-      <div class="grow"><b>${esc(e.name)}</b><small>${esc(e.brand)}${e.line ? ' · ' + esc(e.line) : ''} · ${esc(e.primary.join(', '))}</small></div>
+      <div class="grow"><b>${esc(e.name)}</b>${altName(e)}<small>${esc(e.brand)}${e.line ? ' · ' + esc(e.line) : ''} · ${esc(e.primary.join(', '))}</small></div>
       ${excluded().includes(e.id) ? '<span class="tag bad">Evitar</span>' : ''}</button>`).join('');
   }
 
   function viewCatalog() {
     pickerCtx = null;
-    return `<div class="section-head"><h2>Máquinas y ejercicios</h2><a class="btn small" href="#/nuevo-ejercicio">+ Añadir</a></div>
-      ${filtersHTML(false)}<div id="list">${listHTML('open-ex')}</div>`;
+    return `${libSeg('e')}${filtersHTML(false)}<div id="list">${listHTML('open-ex')}</div>
+      <a class="btn block ghost" href="#/nuevo-ejercicio">+ Añadir una máquina de tu gimnasio</a>`;
   }
 
   function viewExercise(id) {
@@ -1305,7 +1348,7 @@
     const sg = Progression.suggest(id, lastTarget);
     const best = hist.length ? Math.max(...hist.map(h => Progression.bestE1rm(h.sets))) : 0;
     let h = `<div class="card ex-detail">${photo ? `<div class="photo-big"><img src="${photo}" alt=""></div>` : Icons.body(ex.primary, ex.secondary, 'xl')}
-      <h2>${esc(ex.name)}</h2><p class="muted">${esc(ex.brand)}${ex.line ? ' · ' + esc(ex.line) : ''} · ${LOAD_TYPES[ex.load] || ''}${ex.unilateral ? ' · unilateral' : ''}</p>
+      <h2>${esc(ex.name)}</h2>${altName(ex, true)}<p class="muted">${esc(ex.brand)}${ex.line ? ' · ' + esc(ex.line) : ''} · ${LOAD_TYPES[ex.load] || ''}${ex.unilateral ? ' · unilateral' : ''}</p>
       ${excluded().includes(id) ? '<p class="tag bad">Evitar: incompatible con tus restricciones</p>' : ''}
       <p><b>Patrón:</b> ${PATTERNS[ex.pattern]}<br><b>Principales:</b> ${esc(ex.primary.join(', '))}${ex.secondary.length ? `<br><b>Secundarios:</b> ${esc(ex.secondary.join(', '))}` : ''}</p>
       <div class="row gap"><label class="btn small file-btn">📷 ${photo ? 'Cambiar foto' : 'Foto de tu máquina'}<input type="file" accept="image/*" capture="environment" data-photo="${id}" hidden></label>
@@ -1328,7 +1371,7 @@
       <div class="sug ${sg.type}">${sugIcon(sg.type)} ${esc(sg.msg)}</div>`;
     const alts = Generator.alternatives(id);
     if (alts.length) h += `<div class="card"><h3>Alternativas</h3><p class="muted small">Trabajan lo mismo, por si la máquina está ocupada.</p>
-      ${alts.map(e => `<a class="list-item" href="#/ejercicio/${e.id}">${thumb(e.id, 'sm')}<div class="grow"><b>${esc(e.name)}</b>
+      ${alts.map(e => `<a class="list-item" href="#/ejercicio/${e.id}">${thumb(e.id, 'sm')}<div class="grow"><b>${esc(e.name)}</b>${altName(e)}
         <small>${esc(e.brand)}${e.line ? ' · ' + esc(e.line) : ''} · ${esc(e.primary.join(', '))}</small></div></a>`).join('')}</div>`;
     h += progressCard(id, hist, st);
     const recent = hist.slice(0, 10), sore = recent.filter(x => x.pain.length);
@@ -1422,10 +1465,10 @@
       <div><b>${esc(s.name)}</b><span>${fmtRest(s.secs)}${s.sides ? ' por lado' : ''}</span></div>${!run || i === guide.i ? `<small>${esc(s.cue)}</small>` : ''}</li>`).join('')}</ol>`;
     return `<section class="card prep ${kind} ${run ? 'run' : ''}"><div class="prep-head"><div class="prep-ic">${K.icon}</div><div class="grow"><b>${K.title}</b>
         <small>~${Prep.mins(items)} min · ${Prep.REGION[region]}</small></div></div>
-      ${run ? steps : `<p class="muted small">${K.note}</p><details class="prep-list"><summary>Ver los ${items.length} ejercicios</summary>${steps}</details>`}
+      ${run ? steps : `<details class="prep-list"><summary>Ver los ${items.length} ejercicios</summary><p class="muted small">${K.note}</p>${steps}</details>`}
       ${run ? `<div class="row gap"><button class="btn small" data-act="prep-next">⏭ Siguiente</button><button class="btn small ghost" data-act="prep-stop">Parar</button></div>`
         : `<div class="row gap"><button class="btn small primary" data-act="prep-go" data-k="${kind}">▶ Guiado</button>
-          <button class="btn small ghost" data-act="prep-mark" data-k="${kind}" data-v="done">Ya lo he hecho</button>
+          <button class="btn small ghost" data-act="prep-mark" data-k="${kind}" data-v="done">Hecho</button>
           <button class="btn small ghost" data-act="prep-mark" data-k="${kind}" data-v="skip">Hoy no</button></div>`}</section>`;
   }
 
@@ -1441,10 +1484,15 @@
         Object.entries(Quick.TYPES).map(([k, t]) => `<button class="qcard g-${t.grad}" data-act="quick" data-type="${k}"><span class="qi">${t.icon}</span><b>${t.label}</b><small>${t.desc}</small></button>`).join('') + '</div>';
     }
     if (w.type === 'hiit') return viewHiit(w);
-    let h = `<div class="workout-head"><div class="day-ic">${workoutIcon(w)}</div><div class="grow"><h2>${esc(w.dayName)}</h2>
-      <small>${w.past ? `📅 ${fmtDate(w.start)} · ${w.past} min` : `⏱ <span id="elapsed">${fmtDur(Date.now() - w.start)}</span>`}</small></div>
-      ${w.exercises.length > 1 ? `<button class="icon order-btn ${orderOpen ? 'on' : ''}" data-act="order-open" title="Cambiar el orden">⇅</button>` : ''}
-      <button class="btn small ghost danger" data-act="discard">Descartar</button></div>`;
+    // Cabecera fija: nombre, tiempo, series hechas y barra de progreso.
+    const total = w.exercises.reduce((a, e) => a + e.sets.length, 0), done = w.exercises.reduce((a, e) => a + e.sets.filter(s => s.done).length, 0);
+    const allDone = total > 0 && done === total;
+    let h = `<div class="wbar"><div class="wbar-top"><div class="grow"><h2>${esc(w.dayName)}</h2>
+      <small>${w.past ? `<span>📅 ${fmtDate(w.start)} · ${w.past} min</span>` : `<span>⏱ <span id="elapsed">${fmtDur(Date.now() - w.start)}</span></span>`}<span>${done}/${total} series</span></small></div>
+      ${w.exercises.length > 1 ? `<button class="icon order-btn ${orderOpen ? 'on' : ''}" data-act="order-open" aria-label="Cambiar el orden" title="Cambiar el orden">⇅</button>` : ''}
+      <button class="icon danger" data-act="discard" aria-label="Descartar el entreno" title="Descartar">🗑</button>
+      ${allDone ? `<button class="btn small primary" data-act="finish">${w.past ? 'Guardar' : 'Terminar'}</button>` : ''}</div>
+      <div class="wprog"><i style="width:${total ? done / total * 100 : 0}%"></i></div></div>`;
     if (orderOpen) return h + orderPanel(w);
     if (w.past) h += `<div class="card past-note">📅 Estás anotando un entreno pasado: rellena lo que hiciste y marca ✓ cada serie. Sin descansos ni cronómetro.</div>`;
     const notes = routineById(w.routineId)?.notes;
@@ -1452,7 +1500,10 @@
     // El calentamiento se ofrece hasta que empiezas a marcar series; después solo queda el "hecho".
     const started = w.exercises.some(e => e.sets.some(s => s.done));
     if (prepOn(w) && (!started || w.prep?.warm === 'done' || guide?.kind === 'warm')) h += prepCard(w, 'warm');
-    w.exercises.forEach((e, ei) => { h += exerciseCard(e, ei); });
+    // Solo un ejercicio desplegado (o la superserie entera): el que toca, o el que hayas tocado.
+    const openIdx = focusEx === null ? w.exercises.findIndex(e => !e.sets.length || !e.sets.every(s => s.done)) : focusEx;
+    const openSet = workoutBlocks(w.exercises).find(b => b.includes(openIdx)) || [];
+    w.exercises.forEach((e, ei) => { h += exerciseCard(e, ei, openSet.includes(ei)); });
     const hasCore = w.exercises.some(e => Store.exercise(e.exId).pattern === 'core');
     if (!hasCore && !w.coreAsked && ['rutina', 'fullbody', 'pierna', 'torso', 'custom'].includes(w.type || 'rutina')) {
       h += `<div class="card core-offer">${Icons.body(['Abdomen'], [], 'sm')}<div class="grow"><b>¿Cierras con core?</b>
@@ -1462,7 +1513,7 @@
     if (chOffer(w)) h += chOfferCard(w);
     if (prepOn(w) && w.exercises.length) h += prepCard(w, 'cool');
     h += `<a class="btn block ghost" href="#/elegir/workout/0">+ Añadir ejercicio</a><div id="msg"></div>
-      <button class="btn block primary finish-btn" data-act="finish">${w.past ? 'Guardar' : 'Terminar entreno'}</button>`;
+      <button class="btn block ${allDone ? 'primary' : 'dark'} finish-btn" data-act="finish">${w.past ? 'Guardar' : 'Terminar entreno'}</button>`;
     return h;
   }
 
@@ -1501,7 +1552,7 @@
       const last = Progression.historyFor(x.id)[0];
       const info = last ? `Última vez: ${fmtNum(Progression.topWeight(last.sets))} ${Store.exSettings(x.id).label}` : esc(x.primary.join(', '));
       return `<button class="list-item" data-act="swap-to" data-ei="${ei}" data-id="${x.id}">${thumb(x.id, 'sm')}
-        <div class="grow"><b>${esc(x.name)}</b><small>${esc(x.brand)}${x.line ? ' · ' + esc(x.line) : ''} · ${info}</small></div>
+        <div class="grow"><b>${esc(x.name)}</b>${altName(x)}<small>${esc(x.brand)}${x.line ? ' · ' + esc(x.line) : ''} · ${info}</small></div>
         ${last ? '<span class="tag ok">Ya la usas</span>' : ''}</button>`;
     }).join('');
     return `<div class="swap-panel"><p class="small"><b>¿Máquina ocupada?</b> Alternativas que trabajan lo mismo · solo para hoy</p>
@@ -1523,39 +1574,55 @@
     return true;
   }
 
-  function exerciseCard(e, ei) {
+  // Tarjeta de ejercicio del entreno. Plegada: nombre y cómo va. Desplegada: herramientas, sugerencia y series.
+  function exerciseCard(e, ei, open) {
     const ex = Store.exercise(e.exId), st = Store.exSettings(e.exId), t = e.target, sg = e.suggestion;
     const prev = Progression.historyFor(e.exId)[0];
-    const prevTxt = prev ? prev.sets.map(s => Progression.fmtSet(e.exId, s)).join(' · ') : '—';
-    const allDone = e.sets.length && e.sets.every(s => s.done);
+    const n = e.sets.length, d = e.sets.filter(s => s.done).length, allDone = n && d === n;
     const list = S().activeWorkout.exercises, nextEx = e.superset && list[ei + 1], prevSS = ei > 0 && list[ei - 1].superset;
     const ssBadge = nextEx ? `<div class="ss">🔗 Superserie con <b>${esc(Store.exercise(nextEx.exId).name)}</b> · sin descanso entre ambos</div>`
       : prevSS ? '<div class="ss">🔗 2ª parte de la superserie · ahora sí, descansa</div>' : '';
     const hasMemo = (e.pain || []).length || e.memo;
-    // Lo que anotaste la última vez (molestias o notas), en una sola línea.
+    const tgt = st.mode === 'tiempo' ? `${t.sets} × ${fmtRest(Number(t.secs) || 30)}` : `${t.sets} × ${t.repMin}–${t.repMax}`;
+    // Resumen de la cabecera: lo que toca, lo que llevas o lo que has hecho.
+    let sub;
+    if (allDone) {
+      const best = st.mode === 'tiempo' || st.mode === 'goma' ? e.sets[n - 1] : e.sets.slice().sort((a, b) => (Number(b.kg) || 0) - (Number(a.kg) || 0))[0];
+      sub = `<span class="done-txt">${n} ${n === 1 ? 'serie' : 'series'}</span> · ${esc(Progression.fmtSet(e.exId, best))}`;
+    } else if (d) sub = `${d} de ${n} series · ${tgt}`;
+    else sub = `${tgt}${st.mode !== 'tiempo' ? ` · RIR ${t.rir}` : ''}${sg?.kg ? ` · ${fmtNum(sg.kg)} ${st.label}` : ''}`;
+    const state = allDone ? `<span class="ex-state full">${Icons.ui('check')}</span>`
+      : d ? `<span class="ex-state part" style="--p:${d / n * 100}"><span>${d}/${n}</span></span>` : `<span class="ex-state"><span>${n}</span></span>`;
+    const head = `<button class="ex-top" data-act="ex-focus" data-ei="${ei}" aria-expanded="${open}">${thumb(e.exId, 'sm')}
+      <div class="grow"><h3>${esc(ex.name)}</h3>${altName(ex)}<small>${sub}</small></div>${state}</button>`;
+    const cls = `card ex ${open ? 'open' : ''} ${allDone ? 'complete' : ''} ${nextEx ? 'ss-top' : ''} ${prevSS ? 'ss-bottom' : ''}`;
+    if (!open) return `<section class="${cls}" id="ex-${ei}">${ssBadge}${head}</section>`;
+
     const lastMemo = prev && (prev.pain.length || prev.memo) ? `<div class="memo-last">${prev.pain.length ? `⚠️ La última vez: molestia de ${esc(painTxt(prev.pain))}` : '📝 La última vez'}${prev.memo ? ` · «${esc(prev.memo)}»` : ''}</div>` : '';
     const warm = e.warmup?.length ? `<div class="warmup"><span>🔥 Aproximación</span>${e.warmup.map((s, wi) => { const kg = warmupKg(e, s);
       return `<button class="wu ${s.done ? 'on' : ''}" data-act="wu" data-ei="${ei}" data-wi="${wi}">${kg ? `${fmtNum(kg)} ${st.label}` : `${s.pct} %`} × ${s.reps}</button>`; }).join('')}</div>` : '';
-    return `<section class="card ex ${allDone ? 'complete' : ''} ${nextEx ? 'ss-top' : ''} ${prevSS ? 'ss-bottom' : ''}">${ssBadge}
-      <div class="rx-head">${thumb(e.exId)}<div class="grow"><a href="#/ejercicio/${e.exId}"><h3>${esc(ex.name)}</h3></a><small>${esc(ex.brand)}${ex.line ? ' · ' + esc(ex.line) : ''}</small></div>
-        <button class="memo-btn ${memoOpen === ei ? 'open' : hasMemo ? 'on' : ''}" data-act="memo-open" data-ei="${ei}" title="Molestias o anotación">📝</button>
-        <button class="swap-btn ${swapOpen === ei ? 'on' : ''}" data-act="swap-open" data-ei="${ei}" title="Cambiar de máquina">⇄</button>
-        <button class="icon" data-act="rm-wex" data-ei="${ei}" title="Quitar">✕</button></div>
+    const tool = (act, icon, label, on) => `<button class="tool ${on}" data-act="${act}" data-ei="${ei}">${icon}<span>${label}</span></button>`;
+    const tools = `<div class="ex-tools">
+        ${hasHowto(e.exId) ? tool('demo-open', '📖', 'Técnica', demoOpen === ei ? 'on' : '') : ''}
+        ${tool('swap-open', '⇄', 'Cambiar', swapOpen === ei ? 'on' : '')}
+        ${tool('memo-open', '📝', hasMemo ? 'Anotado' : 'Nota', memoOpen === ei ? 'on' : hasMemo ? 'flag' : '')}
+        <a class="tool" href="#/ejercicio/${e.exId}">${Icons.ui('info')}<span>Ficha</span></a>
+        <button class="tool rm" data-act="rm-wex" data-ei="${ei}">${Icons.ui('x')}<span>Quitar</span></button></div>`;
+    return `<section class="${cls}" id="ex-${ei}">${ssBadge}${head}<div class="ex-body">
+      <div class="target"><span>${tgt}</span>${st.mode !== 'tiempo' ? `<span>RIR ${t.rir}</span>` : ''}<span>⏱ ${fmtRest(t.rest)}</span>${ex.unilateral ? '<span>Por lado</span>' : ''}</div>
+      ${tools}
+      ${demoOpen === ei ? `<div class="demo-inline">${howtoHTML(e.exId)}<button class="btn small ghost block" data-act="demo-open" data-ei="${ei}">Ocultar</button></div>` : ''}
       ${swapOpen === ei ? swapPanel(e, ei) : ''}
       ${memoOpen === ei ? memoPanel(e, ei) : hasMemo ? `<div class="memo-line">${(e.pain || []).length ? `⚠️ ${esc(painTxt(e.pain))}` : ''}${(e.pain || []).length && e.memo ? ' · ' : ''}${esc(e.memo || '')}</div>` : ''}
       ${e.swappedFrom ? `<div class="swapped">⇄ Hoy en lugar de ${esc(Store.exercise(e.swappedFrom).name)}</div>` : ''}
       ${lastMemo}
-      <div class="target">${st.mode === 'tiempo' ? `<span>${t.sets} × ${fmtRest(Number(t.secs) || 30)}</span>`
-        : `<span>${t.sets} × ${t.repMin}–${t.repMax}</span><span>RIR ${t.rir}</span>`}<span>⏱ ${fmtRest(t.rest)}</span></div>
-      ${e.note ? `<div class="note">📝 ${esc(e.note)}</div>` : ''}
-      ${!hasHowto(e.exId) ? '' : demoOpen === ei ? `<div class="demo-inline">${howtoHTML(e.exId)}<button class="btn small ghost block" data-act="demo-open" data-ei="${ei}">Ocultar</button></div>`
-        : `<button class="demo-btn" data-act="demo-open" data-ei="${ei}">📖 Cómo se hace</button>`}
-      <div class="sug ${sg.type}">${sugIcon(sg.type)} ${esc(sg.msg)}</div>
-      <div class="prev">Anterior: ${esc(prevTxt)}</div>${warm}
-      <table class="sets ${st.mode === 'tiempo' ? 'hold' : st.mode === 'goma' ? 'band' : ''}">${setRows(e, ei, st.mode)}</table>
+      ${e.note ? `<div class="note">📝 <span>${esc(e.note)}</span></div>` : ''}
+      ${sg?.msg ? `<div class="sug ${sg.type}">${sugIcon(sg.type)}<span>${esc(sg.msg)}</span></div>` : ''}
+      ${warm}
+      <table class="sets ${st.mode === 'tiempo' ? 'hold' : st.mode === 'goma' ? 'band' : ''}">${setRows(e, ei, st.mode, prev)}</table>
       ${plateTotal(e.exId) ? '<p class="muted small">Kg = total: discos + máquina.</p>' : ''}
-      <div class="row gap"><button class="btn small ghost" data-act="add-set" data-ei="${ei}">+ Serie</button>
-      <button class="btn small ghost" data-act="del-set" data-ei="${ei}">− Serie</button></div></section>`;
+      <div class="set-btns"><button class="btn small ghost" data-act="add-set" data-ei="${ei}">${Icons.ui('plus')} Serie</button>
+      <button class="btn small ghost" data-act="del-set" data-ei="${ei}" ${n > 1 ? '' : 'disabled'}>${Icons.ui('minus')} Serie</button></div></div></section>`;
   }
 
   // Panel compacto: molestias con un toque y una línea de texto libre.
@@ -1566,20 +1633,33 @@
       <input data-memo="${ei}" value="${esc(e.memo || '')}" placeholder="Anotación: técnica, sensaciones, ajuste…" maxlength="140"></div>`;
   }
 
+  // Lo que hiciste en esa misma serie la última vez, en corto («20×10»).
+  function prevShort(exId, s, mode) {
+    if (!s) return '—';
+    if (mode === 'tiempo') return fmtRest(Number(s.secs) || 0);
+    if (mode === 'goma') return `${BANDS[s.band]?.label.slice(0, 5) || '—'}×${s.reps || '?'}`;
+    return `${fmtNum(Number(s.kg) || 0)}×${s.reps || '?'}`;
+  }
+
   // Filas de series: peso (kg + reps + RIR), goma (color + reps + RIR) o tiempo (segundos + cuenta atrás).
-  function setRows(e, ei, mode) {
+  // La primera columna es el número de serie con lo de la última vez debajo: al tocarla, se copia.
+  function setRows(e, ei, mode, prev) {
     const t = e.target, sg = e.suggestion, st = Store.exSettings(e.exId);
     const a = i => `data-ei="${ei}" data-si="${i}"`;
-    const row = (s, si, cells) => `<tr class="${s.done ? 'done' : ''} ${justDone === `${ei}-${si}` ? 'just' : ''}"><td>${si + 1}</td>${cells}
-      <td><button class="check" data-act="toggle-set" ${a(si)} aria-label="Serie hecha">✓</button></td></tr>`;
+    const first = (s, si) => { const p = prev?.sets[si];
+      return p && !s.done ? `<button class="setn" data-act="use-prev" ${a(si)} aria-label="Usar lo de la última vez"><b>${si + 1}</b><small>${prevShort(e.exId, p, mode)}</small></button>`
+        : `<div class="setn"><b>${si + 1}</b><small>${p ? prevShort(e.exId, p, mode) : '&nbsp;'}</small></div>`; };
+    const row = (s, si, cells) => `<tr class="${s.done ? 'done' : ''} ${justDone === `${ei}-${si}` ? 'just' : ''}"><td>${first(s, si)}</td>${cells}
+      <td><button class="check" data-act="toggle-set" ${a(si)} aria-label="Serie hecha">${Icons.ui('check')}</button></td></tr>`;
     const repsRir = (s, si) => `<td><input type="number" inputmode="numeric" data-f="reps" ${a(si)} value="${esc(s.reps)}" placeholder="${sg.reps || t.repMin}"></td>
       <td><input type="number" inputmode="numeric" data-f="rir" ${a(si)} value="${esc(s.rir)}" placeholder="${t.rir}"></td>`;
-    if (mode === 'tiempo') return `<thead><tr><th>#</th><th>Tiempo</th><th></th><th></th></tr></thead><tbody>` +
+    const th1 = `<th>${prev ? 'Antes' : 'Serie'}</th>`;
+    if (mode === 'tiempo') return `<thead><tr>${th1}<th>Tiempo</th><th></th><th></th></tr></thead><tbody>` +
       e.sets.map((s, si) => row(s, si, `<td><select data-f="secs" ${a(si)}>${secsOptions(s.secs)}</select></td>
         <td><button class="hold-btn ${holdOn === `${ei}-${si}` ? 'on' : ''}" data-act="hold" ${a(si)} aria-label="Cuenta atrás">▶</button></td>`)).join('') + '</tbody>';
-    if (mode === 'goma') return `<thead><tr><th>#</th><th>Goma</th><th>Reps</th><th>RIR</th><th></th></tr></thead><tbody>` +
+    if (mode === 'goma') return `<thead><tr>${th1}<th>Goma</th><th>Reps</th><th>RIR</th><th></th></tr></thead><tbody>` +
       e.sets.map((s, si) => row(s, si, `<td><select data-f="band" ${a(si)}>${bandOptions(s.band)}</select></td>${repsRir(s, si)}`)).join('') + '</tbody>';
-    return `<thead><tr><th>#</th><th>${st.label}</th><th>Reps</th><th>RIR</th><th></th></tr></thead><tbody>` +
+    return `<thead><tr>${th1}<th>${st.label}</th><th>Reps</th><th>RIR</th><th></th></tr></thead><tbody>` +
       e.sets.map((s, si) => row(s, si, `<td><input type="number" inputmode="decimal" step="any" data-f="kg" ${a(si)} value="${esc(s.kg)}">${Store.loadTotal(e.exId, 0)
         ? `<small class="tot" data-tot="${ei}-${si}">${totTxt(e.exId, s.kg)}</small>` : ''}</td>${repsRir(s, si)}`)).join('') + '</tbody>';
   }
@@ -1783,10 +1863,14 @@
     const cyLink = c.enabled && !c.hormonal && !c.irregular ? `<a class="card row between nudge" href="#/ciclo"><div class="grow"><b>📊 Tu patrón del ciclo</b>
       <small>Tu energía y tus récords en cada fase</small></div><span class="chev">›</span></a>` : '';
     const m = monthStats(monthKey(Date.now())), waist = series('waist').pop();
-    const links = `<div class="link-grid"><a class="card nudge" href="#/mes"><b>📅 ${monthName(monthKey(Date.now()))[0].toUpperCase() + monthName(monthKey(Date.now())).slice(1)}</b>
-        <small>${m.ws.length} ${m.ws.length === 1 ? 'entreno' : 'entrenos'} · resumen</small></a>
-      <a class="card nudge" href="#/medidas"><b>📏 Medidas</b><small>${waist ? `Cintura ${fmtNum(waist.v)} cm` : 'Cintura, peso…'}</small></a></div>`;
-    return links + blockNudge(activeRoutine()) + weekVolumeCard() + groupProgressCard() + cyLink + `<div class="section-head"><h2>Historial</h2></div>` + pastBtn + list;
+    const mn = monthName(monthKey(Date.now())), b = activeRoutine() && blockInfo(activeRoutine()), md = medals();
+    const tile = (href, ic, title, sub) => `<a class="card" href="${href}"><span class="li">${ic}</span><b>${title}</b><small>${sub}</small></a>`;
+    const links = `<div class="link-grid">
+      ${tile('#/mes', '📅', mn[0].toUpperCase() + mn.slice(1), `${m.ws.length} ${m.ws.length === 1 ? 'entreno' : 'entrenos'} · resumen`)}
+      ${tile('#/logros', '🏅', 'Logros y retos', `${md.count} de ${MEDALS.length} medallas`)}
+      ${b && b.ws.length >= 2 ? tile('#/bloque', '📊', 'Informe del bloque', `Semana ${b.week} · qué sube y qué no`) : tile('#/bloque', '📊', 'Informe del bloque', 'Desde tu última descarga')}
+      ${tile('#/medidas', '📏', 'Medidas', waist ? `Cintura ${fmtNum(waist.v)} cm` : 'Cintura, peso…')}</div>`;
+    return links + weekVolumeCard() + groupProgressCard() + cyLink + `<div class="section-head"><h2>Historial</h2></div>` + pastBtn + list;
   }
 
   const ymd = ts => { const d = new Date(ts); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
@@ -1887,31 +1971,50 @@
     a.click();
   }
 
+  // Ajustes, por grupos: perfil, entreno, apariencia, tus datos y ayuda.
   function viewSettings() {
-    const u = Store.currentUser();
-    return `<a class="card row between" href="#/usuarios"><div class="day-ic emo">${u.avatar}</div><div class="grow" style="margin-left:12px"><b>${esc(u.name)}</b>
+    const u = Store.currentUser(), st = S().settings, theme = localStorage.getItem('gymlog.theme') || 'light';
+    const sw = (id, on, title, sub) => `<label class="switch-row"><span class="grow">${title}${sub ? `<small>${sub}</small>` : ''}</span><input type="checkbox" id="${id}" ${on ? 'checked' : ''}></label>`;
+    const canShare = !!(navigator.canShare && navigator.canShare({ files: [new File(['{}'], 'x.json', { type: 'application/json' })] }));
+    return `<div class="set-group">Perfil</div>
+      <a class="card profile-card" href="#/usuarios"><div class="day-ic emo">${u.avatar}</div><div class="grow"><b>${esc(u.name)}</b>
         <small>Perfil activo · cambiar o añadir persona</small></div><span class="chev">›</span></a>
       <div class="card" id="body-card"><h2>Mis datos</h2>${bodyFields(false)}<div id="energy">${energyHTML()}</div></div>
       ${cycleSettings()}
-      <div class="card"><h2>Ajustes</h2>
-      <label>Descanso por defecto (s)<input type="number" id="s-rest" value="${S().settings.restDefault}"></label>
-      <label class="check-row"><input type="checkbox" id="s-awake" ${S().settings.keepAwake !== false ? 'checked' : ''}> Mantener la pantalla encendida durante el entreno</label>
-      <label class="check-row"><input type="checkbox" id="s-prep" ${S().settings.prep !== false ? 'checked' : ''}> Proponer calentamiento al empezar y estiramientos al terminar</label></div>
+
+      <div class="set-group">Entreno</div>
+      <div class="card">
+        <label style="margin-top:0">Descanso por defecto (segundos)<input type="number" inputmode="numeric" id="s-rest" value="${st.restDefault}"></label>
+        ${sw('s-awake', st.keepAwake !== false, 'Pantalla encendida', 'Mientras haya un entreno en curso')}
+        ${sw('s-prep', st.prep !== false, 'Calentamiento y estiramientos', 'Te los propone al empezar y al terminar')}</div>
+      <div class="card"><h3>Material de mi gimnasio</h3><p class="muted small">Lo que sale en las alternativas, el generador y los entrenos rápidos.</p>
+        ${Generator.BRANDS.map(b => `<label class="check-row"><input type="checkbox" class="s-brand" value="${b}" ${(S().profile?.brands || Generator.BRANDS).includes(b) ? 'checked' : ''}> ${b === 'Genérico' ? 'Peso libre, poleas, gomas y multipower' : b}</label>`).join('')}</div>
+      <div class="card"><h3>Ejercicios a evitar</h3><p class="muted small">No saldrán en rutinas generadas ni entrenos rápidos. Se añaden desde la ficha de cada ejercicio.</p>
+        ${excluded().length ? excluded().map(id => `<div class="hist-row"><span>${esc(Store.exercise(id).name)}</span>
+          <button class="btn small ghost" data-act="toggle-excl" data-id="${id}">Permitir</button></div>`).join('') : '<p class="muted small">Ninguno.</p>'}</div>
+
+      <div class="set-group">Apariencia</div>
+      <div class="card"><h3>Tema</h3><div class="seg" style="margin:8px 0 6px">
+        ${[['light', '☀️', 'Claro'], ['dark', '🌙', 'Oscuro'], ['auto', '📲', 'Como el móvil']].map(([k, i, l]) => `<button class="seg-btn ${theme === k ? 'on' : ''}" data-act="theme" data-v="${k}">${Icons.ui({ light: 'sun', dark: 'moon', auto: 'smartphone' }[k])} ${l}</button>`).join('')}</div>
+        <p class="muted small">El oscuro gasta algo menos de batería en pantallas OLED con el brillo alto; con brillo normal la diferencia es pequeña.</p></div>
+
+      <div class="set-group">Tus datos</div>
+      <div class="card" id="set-copia"><h3>💾 Copia de seguridad</h3>
+        <p class="muted small">Tu historial solo está en este móvil: si lo pierdes o borras la app, se pierde. La copia es un archivo con todo (rutinas, entrenos, fotos de máquinas).</p>
+        <p class="small">${st.lastBackup ? `Última copia: <b>${agoTxt(st.lastBackup)}</b>${st.lastBackupName ? ` · <span class="backup-file">${esc(st.lastBackupName)}</span>` : ''}${st.lastBackupHow ? `<br><span class="muted">${st.lastBackupHow === 'share' ? 'La enviaste desde el menú de compartir: está donde la elegiste (Drive, correo, WhatsApp…).' : 'La descargaste: está en la app Archivos → Descargas.'}</span>` : ''}` : 'Aún no has hecho ninguna.'}</p>
+        ${canShare ? `<button class="btn primary block" data-act="export" data-how="share">${Icons.ui('share-2')} Guardar en Drive…</button>
+        <p class="muted small" style="margin-top:-4px">Se abre el menú de compartir: toca <b>Drive</b>, elige la carpeta y pulsa <b>Guardar</b>.</p>` : ''}
+        <button class="btn block ${canShare ? 'ghost' : 'primary'}" data-act="export" data-how="download">📥 Descargar en el móvil</button>
+        <p class="muted small" style="margin-top:-4px">Queda en <b>Archivos → Descargas</b>, con un nombre como <span class="backup-file">gymlog-${esc(u.name.toLowerCase().normalize('NFD').replace(/[^a-z0-9]+/g, ''))}-AAAA-MM-DD.json</span>.</p>
+        <label class="btn block ghost file-btn" style="margin-top:14px">${Icons.ui('upload')} Recuperar una copia<input type="file" accept="application/json,.json" id="import" hidden></label></div>
+      <a class="card nudge" href="#/medidas"><div class="grow"><b>📏 Medidas corporales</b><small>Cintura, peso, cadera, muslo: lo que quieras</small></div><span class="chev">›</span></a>
+      <div class="card"><button class="btn block ghost danger" style="margin:0" data-act="reset">🗑 Borrar los datos de ${esc(u.name)}</button></div>
+
+      <div class="set-group">Ayuda</div>
       <details class="card howto"><summary><b>💡 Cómo sacarle partido</b><small>Consejos rápidos de uso</small></summary>
         ${HOWTO.map(([i, t, d]) => `<div class="howto-row"><span class="howto-ic">${i}</span><div><b>${t}</b><small>${d}</small></div></div>`).join('')}</details>
       <details class="card news"><summary><b>✨ Novedades</b><small>Lo último que ha llegado a la app</small></summary>${newsHTML(NEWS)}</details>
-      <a class="card row between" href="#/medidas"><div class="grow"><b>📏 Medidas corporales</b><small>Cintura, peso, cadera, muslo: lo que quieras</small></div><span class="chev">›</span></a>
-      <div class="card"><h3>Material de mi gimnasio</h3><p class="muted small">Marcas que salen en las alternativas, el generador y los entrenos rápidos.</p>
-        ${Generator.BRANDS.map(b => `<label class="check-row"><input type="checkbox" class="s-brand" value="${b}" ${(S().profile?.brands || Generator.BRANDS).includes(b) ? 'checked' : ''}> ${b === 'Genérico' ? 'Peso libre, poleas, gomas y multipower' : b}</label>`).join('')}</div>
-      <div class="card"><h3>Ejercicios a evitar</h3><p class="muted small">No saldrán en rutinas generadas ni entrenos rápidos. Puedes añadir más desde la ficha de cada ejercicio.</p>
-        ${excluded().length ? excluded().map(id => `<div class="hist-row"><span>${esc(Store.exercise(id).name)}</span>
-          <button class="btn small ghost" data-act="toggle-excl" data-id="${id}">Permitir</button></div>`).join('') : '<p class="muted">Ninguno.</p>'}</div>
-      <div class="card"><h3>Copia de seguridad</h3><p class="muted small">Los datos de este perfil solo están en este móvil. Te lo recuerdo una vez al mes.
-        ${S().settings.lastBackup ? `Última copia: <b>${agoTxt(S().settings.lastBackup)}</b>.` : 'Aún no has hecho ninguna.'}</p>
-      <div class="row gap"><button class="btn" data-act="export">Exportar</button>
-      <label class="btn file-btn">Importar<input type="file" accept="application/json,.json" id="import" hidden></label></div></div>
-      <div class="card"><button class="btn ghost danger" data-act="reset">Borrar los datos de ${esc(u.name)}</button></div>
-      <p class="muted small">Hammer Strength y Matrix son marcas de sus respectivos propietarios; esta app no está afiliada a ellas. Mapa muscular: <a href="https://github.com/giavinh79/react-body-highlighter" target="_blank" rel="noopener">react-body-highlighter</a> (MIT). Iconos: <a href="https://lucide.dev" target="_blank" rel="noopener">Lucide</a> (ISC). Ilustraciones de técnica: <a href="https://github.com/everkinetic/data" target="_blank" rel="noopener">Everkinetic</a> (CC BY-SA 4.0).</p>`;
+      <p class="credits">Hammer Strength y Matrix son marcas de sus respectivos propietarios; esta app no está afiliada a ellas. Mapa muscular: <a href="https://github.com/giavinh79/react-body-highlighter" target="_blank" rel="noopener">react-body-highlighter</a> (MIT). Iconos: <a href="https://lucide.dev" target="_blank" rel="noopener">Lucide</a> (ISC). Ilustraciones de técnica: <a href="https://github.com/everkinetic/data" target="_blank" rel="noopener">Everkinetic</a> (CC BY-SA 4.0).</p>`;
   }
 
   // ---------- usuarios ----------
@@ -2014,20 +2117,20 @@
     [/^#\/elegir\/(\w+)\/(\d+)(?:\/(\d+))?$/, viewPicker, 'rutinas', 'Elegir ejercicio'],
     [/^#\/entreno$/, viewWorkout, 'entreno', 'Entreno'],
     [/^#\/resumen\/(\w+)$/, viewSummary, 'historial', 'Resumen'],
-    [/^#\/ejercicios$/, viewCatalog, 'ejercicios', 'Máquinas'],
-    [/^#\/ejercicio\/([\w-]+)$/, viewExercise, 'ejercicios', 'Ejercicio'],
-    [/^#\/nuevo-ejercicio$/, viewNewExercise, 'ejercicios', 'Nueva máquina'],
-    [/^#\/historial$/, viewHistory, 'historial', 'Historial'],
+    [/^#\/ejercicios$/, viewCatalog, 'rutinas', 'Ejercicios'],
+    [/^#\/ejercicio\/([\w-]+)$/, viewExercise, 'rutinas', 'Ejercicio'],
+    [/^#\/nuevo-ejercicio$/, viewNewExercise, 'rutinas', 'Nueva máquina'],
+    [/^#\/historial$/, viewHistory, 'historial', 'Progreso'],
     [/^#\/pasado$/, viewPast, 'historial', 'Entreno pasado'],
     [/^#\/rapido$/, viewCustom, 'home', 'Diséñalo tú'],
     [/^#\/editar\/(\w+)$/, viewEditWorkout, 'historial', 'Corregir entreno'],
-    [/^#\/ajustes$/, viewSettings, '', 'Ajustes'],
-    [/^#\/ciclo$/, viewCycle, 'home', 'Mi ciclo'],
+    [/^#\/ajustes(?:\/(\w+))?$/, viewSettings, '', 'Ajustes'],
+    [/^#\/ciclo$/, viewCycle, 'historial', 'Mi ciclo'],
     [/^#\/medidas$/, viewMeasures, 'historial', 'Medidas'],
     [/^#\/actividad\/nueva(?:\/(\w+))?$/, t => viewActivity(null, t), 'home', 'Fuera del gym'],
     [/^#\/actividad\/(\w+)$/, id => viewActivity(id), 'historial', 'Actividad'],
-    [/^#\/logros$/, viewMedals, 'home', 'Logros'],
-    [/^#\/retos$/, viewChallenges, 'home', 'Retos'],
+    [/^#\/logros$/, viewMedals, 'historial', 'Logros'],
+    [/^#\/retos$/, viewChallenges, 'historial', 'Retos'],
     [/^#\/bloque$/, viewBlock, 'historial', 'Informe del bloque'],
     [/^#\/mes(?:\/(\d{4}-\d{2}))?$/, viewMonth, 'historial', 'Resumen del mes'],
   ];
@@ -2043,11 +2146,12 @@
     $app.innerHTML = route[1](...m.slice(1));
     document.getElementById('title').textContent = route[3];
     Icons.upgrade($app);
-    document.querySelectorAll('.tabbar a').forEach(a => a.classList.toggle('on', a.dataset.tab === route[2]));
+    document.querySelectorAll('.tabbar a').forEach(a => { a.classList.toggle('on', a.dataset.tab === route[2]); a.classList.toggle('live', a.dataset.tab === 'entreno' && !!(u && S().activeWorkout)); });
     justDone = null;
     syncWakeLock();
-    if (keepScroll) { window.scrollTo(0, y); return; }
+    if (keepScroll) { window.scrollTo(0, y); revealEx(); return; }
     window.scrollTo(0, 0);
+    if (route[1] === viewSettings && m[1]) setTimeout(() => { const el = document.getElementById('set-' + m[1]); el && window.scrollTo({ top: el.getBoundingClientRect().top + scrollY - 70, behavior: 'smooth' }); }, 250);
     // Animación de entrada de la vista.
     $app.classList.remove('enter');
     void $app.offsetWidth;
@@ -2070,7 +2174,16 @@
       requestAnimationFrame(step);
     });
   }
-  window.addEventListener('hashchange', () => { swapOpen = null; memoOpen = null; demoOpen = null; orderOpen = false; render(false); });
+  window.addEventListener('hashchange', () => { swapOpen = null; memoOpen = null; demoOpen = null; orderOpen = false; focusEx = null; render(false); });
+  // Lleva a la vista el ejercicio que se acaba de abrir (bajo la cabecera fija del entreno).
+  function revealEx() {
+    if (scrollToEx === null) return;
+    const el = document.getElementById('ex-' + scrollToEx); scrollToEx = null;
+    if (!el) return;
+    const top = el.getBoundingClientRect().top, bar = document.querySelector('.wbar')?.getBoundingClientRect().bottom || 120;
+    if (top < bar + 8 || top > innerHeight * .55) window.scrollTo({ top: scrollY + top - bar - 12, behavior: 'smooth' });
+  }
+  window.addEventListener('scroll', () => document.body.classList.toggle('scrolled', scrollY > 4), { passive: true });
 
   // Pantalla encendida mientras hay un entreno en curso (no en los de días pasados).
   let wakeLock = null, wakeBusy = false;
@@ -2111,7 +2224,7 @@
         if (fired) return;
         fired = true;
         if (phase.onEnd) { clearInterval(int); phase.onEnd(); return; }
-        label.textContent = '¡A por la siguiente serie! 💪';
+        label.innerHTML = '<span class="tk">Descanso terminado</span><span class="tv sm">¡A por la siguiente serie!</span>';
         Icons.upgrade(label);
         bar.style.width = '0%';
         el.classList.add('ready');
@@ -2120,20 +2233,20 @@
       }
       if (phase.beeps && left !== shown && left <= 3) beep(760, 0.08);
       shown = left;
-      label.textContent = phase.label(left);
+      const [k, v] = phase.label(left); label.innerHTML = `<span class="tk">${esc(k)}</span><span class="tv">${v}</span>`;
       bar.style.width = `${left / total * 100}%`;
     }
     return {
       start(sec) {
         const c = this.onCancel; this.onCancel = null; c && c();
-        begin({ secs: sec, label: l => `Descanso ${mmss(l)}` });
+        begin({ secs: sec, label: l => ['Descanso', mmss(l)] });
       },
       // 5 s para colocarte y luego la cuenta atrás del ejercicio; al acabar llama a onDone.
       hold(secs, name, onDone, onCancel) {
         this.onCancel = onCancel;
-        begin({ secs: 5, beeps: true, label: l => `Colócate… ${l}`, onEnd: () => {
+        begin({ secs: 5, beeps: true, label: l => ['Colócate…', String(l)], onEnd: () => {
           beep(1040, 0.25); navigator.vibrate && navigator.vibrate(250);
-          begin({ secs, hold: true, beeps: true, label: l => `${name} · aguanta ${mmss(l)}`, onEnd: () => {
+          begin({ secs, hold: true, beeps: true, label: l => [`${name} · aguanta`, mmss(l)], onEnd: () => {
             this.onCancel = null;
             el.classList.remove('holding');
             beep(660, 0.5); navigator.vibrate && navigator.vibrate([400, 150, 400]);
@@ -2152,7 +2265,7 @@
           }
           if (i) { beep(1040, 0.2); navigator.vibrate && navigator.vibrate(200); }
           onStep(i);
-          begin({ secs: steps[i].secs, hold: true, beeps: true, label: l => `${steps[i].name} · ${mmss(l)}`, onEnd: () => run(i + 1) });
+          begin({ secs: steps[i].secs, hold: true, beeps: true, label: l => [steps[i].name, mmss(l)], onEnd: () => run(i + 1) });
         };
         run(0);
       },
@@ -2177,6 +2290,12 @@
     if (s.kg === '' && mode !== 'goma' && mode !== 'tiempo') s.kg = 0;
     s.done = true;
     justDone = `${ei}-${si}`;
+    // Ejercicio terminado: se pliega y se abre el siguiente que quede por hacer.
+    if (e.sets.every(x => x.done)) {
+      focusEx = null;
+      const nx = S().activeWorkout.exercises.findIndex(x => !x.sets.length || !x.sets.every(y => y.done));
+      if (nx >= 0) scrollToEx = nx;
+    }
     navigator.vibrate && navigator.vibrate(30);
     // ¿Récord? 1RM estimado de esta serie por encima de todo tu historial (y de lo que ya llevas hoy).
     const w = S().activeWorkout;
@@ -2337,17 +2456,34 @@
       sets.push(s); save(); render(true);
     },
     'del-set': el => { const sets = S().activeWorkout.exercises[el.dataset.ei].sets; if (sets.length > 1) sets.pop(); save(); render(true); },
-    'order-open': () => { orderOpen = !orderOpen; swapOpen = null; memoOpen = null; demoOpen = null; render(true); },
+    'order-open': () => { orderOpen = !orderOpen; swapOpen = null; memoOpen = null; demoOpen = null; focusEx = null; render(true); },
     'order-mv': el => {
       const w = S().activeWorkout, blocks = workoutBlocks(w.exercises), i = Number(el.dataset.bi), j = i + Number(el.dataset.dir);
       if (j < 0 || j >= blocks.length) return;
       [blocks[i], blocks[j]] = [blocks[j], blocks[i]];
-      w.exercises = blocks.flat().map(k => w.exercises[k]);
+      w.exercises = blocks.flat().map(k => w.exercises[k]); focusEx = null;
       save(); render(true);
     },
-    'swap-open': el => { const i = Number(el.dataset.ei); swapOpen = swapOpen === i ? null : i; memoOpen = null; render(true); },
-    'memo-open': el => { const i = Number(el.dataset.ei); memoOpen = memoOpen === i ? null : i; swapOpen = null; render(true); },
-    'demo-open': el => { const i = Number(el.dataset.ei); demoOpen = demoOpen === i ? null : i; render(true); },
+    'swap-open': el => { const i = Number(el.dataset.ei); swapOpen = swapOpen === i ? null : i; memoOpen = null; demoOpen = null; render(true); },
+    'memo-open': el => { const i = Number(el.dataset.ei); memoOpen = memoOpen === i ? null : i; swapOpen = null; demoOpen = null; render(true); },
+    'demo-open': el => { const i = Number(el.dataset.ei); demoOpen = demoOpen === i ? null : i; swapOpen = null; memoOpen = null; render(true); },
+    // Tocar la cabecera de un ejercicio: lo despliega (y pliega el resto) o lo pliega si ya estaba abierto.
+    'ex-focus': el => {
+      const i = Number(el.dataset.ei);
+      focusEx = el.getAttribute('aria-expanded') === 'true' ? -1 : i;
+      swapOpen = null; memoOpen = null; demoOpen = null;
+      if (focusEx === i) scrollToEx = i;
+      render(true);
+    },
+    // Tocar «Antes» copia en la serie lo que hiciste en esa misma serie la última vez.
+    'use-prev': el => {
+      const e = S().activeWorkout.exercises[el.dataset.ei], si = Number(el.dataset.si), s = e.sets[si];
+      const p = Progression.historyFor(e.exId)[0]?.sets[si];
+      if (!p || s.done) return;
+      ['kg', 'reps', 'band', 'secs'].forEach(k => { if (p[k] !== undefined && p[k] !== '') s[k] = p[k]; });
+      navigator.vibrate && navigator.vibrate(15);
+      save(); render(true);
+    },
     pain: el => {
       const e = S().activeWorkout.exercises[el.dataset.ei], p = el.dataset.p, on = e.pain || [];
       e.pain = on.includes(p) ? on.filter(x => x !== p) : on.concat(p);
@@ -2362,7 +2498,7 @@
     'rm-wex': el => {
       swapOpen = null;
       if (!confirm('¿Quitar este ejercicio del entreno de hoy?')) return;
-      S().activeWorkout.exercises.splice(Number(el.dataset.ei), 1); save(); render(true);
+      S().activeWorkout.exercises.splice(Number(el.dataset.ei), 1); focusEx = null; save(); render(true);
     },
     'add-core': () => {
       const w = S().activeWorkout, n = S().workouts.length;
@@ -2475,7 +2611,8 @@
     'share-summary': el => navigator.share({ text: document.getElementById(el.dataset.target || 'sum-text').value }).catch(() => {}),
     'timer-add': el => Timer.add(Number(el.dataset.s)),
     'timer-stop': () => Timer.stop(),
-    export: () => { exportBackup(); render(true); },
+    export: el => exportBackup(el.dataset.how),
+    theme: el => { localStorage.setItem('gymlog.theme', el.dataset.v); applyTheme(); render(true); },
     'backup-later': () => { S().settings.backupNag = Date.now(); save(); render(true); },
     'news-ok': () => {
       S().settings.seenNews = NEWS[0].v; save();
